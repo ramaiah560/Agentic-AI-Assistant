@@ -1,0 +1,30 @@
+# Core API & Configuration
+fastapi>=0.165.0,<1.0.0
+uvicorn[standard]>=0.54.0,<1.0.0
+pydantic>=2.14.0,<3.0.0
+pydantic-settings>=2.16.0,<3.0.0
+python-dotenv>=1.2.0,<2.0.0
+python-multipart>=0.0.20,<1.0.0
+httpx>=0.29.0,<1.0.0
+
+# LLM Providers (Open-Source / Free-Tier & OpenAI-Compatible)
+google-genai>=3.6.0,<4.0.0
+openai>=3.60.0,<4.0.0
+
+# Agentic Orchestration (LangGraph / LangChain / LangSmith)
+langgraph>=1.0.0,<2.0.0
+langchain-core>=1.0.0,<2.0.0
+langchain-groq>=1.0.0,<2.0.0
+langchain-google-genai>=4.0.0,<5.0.0
+
+# RAG & Vector Retrieval
+numpy>=2.0.0,<3.0.0
+pypdf>=6.0.0,<8.0.0
+pinecone>=6.0.0,<11.0.0
+
+# Frontend UI
+streamlit>=1.57.0,<2.0.0
+
+# Testing
+pytest>=9.0.0,<10.0.0
+pytest-asyncio>=1.5.0,<2.0.0

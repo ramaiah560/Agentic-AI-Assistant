@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Production Agentic AI Assistant</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121933;
+      --panel-alt: #182142;
+      --border: #26325b;
+      --text: #e8ecf8;
+      --muted: #98a4c7;
+      --accent: #5b8cff;
+      --accent-soft: rgba(91, 140, 255, 0.16);
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      overflow: hidden;
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 14px;
+      overflow-y: auto;
+    }
+    main {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 { font-size: 1rem; margin: 0; font-weight: 700; }
+    .brand p { font-size: 0.78rem; margin: 2px 0 0; color: var(--muted); }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+    .dot.warn { background: var(--warn); }
+    .card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .card h2 {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 0 0 8px;
+    }
+    label { display: block; font-size: 0.76rem; color: var(--muted); margin: 6px 0 4px; }
+    input, select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.85rem;
+      font-family: inherit;
+    }
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.danger {
+      background: transparent;
+      color: var(--err);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      padding: 3px 8px;
+      font-size: 0.74rem;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .list { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; }
+    .item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+    }
+    .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg {
+      max-width: 860px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      line-height: 1.5;
+      font-size: 0.93rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: var(--accent);
+      color: #fff;
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      width: min(860px, 100%);
+    }
+    .steps {
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .step-chip {
+      background: var(--panel-alt);
+      border-left: 3px solid var(--accent);
+      padding: 5px 9px;
+      border-radius: 4px;
+    }
+    .citations {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .meta {
+      margin-top: 8px;
+      font-size: 0.74rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .composer {
+      padding: 14px 22px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+    .composer textarea { resize: none; min-height: 44px; max-height: 140px; }
+    .suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 0 24px 10px;
+    }
+    .chip {
+      background: var(--accent-soft);
+      color: #c8d8ff;
+      border: 1px solid rgba(91, 140, 255, 0.35);
+      font-size: 0.78rem;
+      padding: 6px 10px;
+      border-radius: 999px;
+    }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 0.78rem;
+    }
+    .metric-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .metric-box strong { display: block; font-size: 0.95rem; color: var(--text); }
+    @media (max-width: 900px) {
+      body { grid-template-columns: 1fr; }
+      aside { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="card">
+      <h2>Session &amp; Routing</h2>
+      <label for="userId">User ID</label>
+      <input id="userId" value="default-user" />
+      <label for="sessionId">Session ID</label>
+      <div class="row">
+        <input id="sessionId" value="default" />
+        <button class="secondary" onclick="newSession()" title="Start new session">New</button>
+      </div>
+      <label for="modeSelect">Agent Mode</label>
+      <select id="modeSelect">
+        <option value="auto">Auto (Supervisor)</option>
+        <option value="rag">RAG (Knowledge Base)</option>
+        <option value="tools">Tools (ReAct)</option>
+        <option value="direct">Direct Chat</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <h2>Knowledge Base (RAG)</h2>
+      <input id="fileInput" type="file" multiple accept=".txt,.md,.pdf,.docx,.html,.csv,.json" />
+      <div class="row" style="margin-top: 8px;">
+        <button onclick="uploadFiles()" style="flex:1;">Upload &amp; Index</button>
+        <button class="secondary" onclick="loadDocs()">Refresh</button>
+      </div>
+      <div id="docStats" style="font-size:0.75rem;color:var(--muted);margin:8px 0 6px;"></div>
+      <div id="docList" class="list"></div>
+    </div>
+
+    <div class="card">
+      <h2>Long-Term Memories</h2>
+      <div id="memList" class="list"></div>
+      <button class="secondary" onclick="loadMemories()" style="margin-top:8px;width:100%;">Refresh Memories</button>
+    </div>
+
+    <div class="card">
+      <h2>Observability</h2>
+      <div id="metricsBox" class="metrics-grid"></div>
+      <button class="secondary" onclick="loadMetrics()" style="margin-top:8px;width:100%;">Refresh Metrics</button>
+    </div>
+  </aside>
+
+  <main>
+    <header>
+      <div class="brand">
+        <h1>Production Agentic AI Assistant</h1>
+        <p>Open-Source Groq + Gemini/Gemma Fallback • LangGraph Supervisor • Hybrid RAG • Tools &amp; Memory</p>
+      </div>
+      <div class="row">
+        <span class="pill" id="healthPill"><span class="dot"></span><span>Checking...</span></span>
+        <a href="/docs" target="_blank" style="color:var(--accent);font-size:0.82rem;text-decoration:none;">API Docs</a>
+      </div>
+    </header>
+
+    <div id="messages">
+      <div class="msg assistant">Hello! I am your multi-agent AI assistant. Ask questions about uploaded documents, run calculations, check timezones, save long-term preferences, or chat directly.</div>
+    </div>
+
+    <div class="suggestions">
+      <button class="chip" onclick="sendPreset('What is this assistant architecture and which open-source models does it support?')">Architecture &amp; Models (RAG)</button>
+      <button class="chip" onclick="sendPreset('Calculate (17.5 / 100 * 2340) + sqrt(144) and check the current time in Asia/Kolkata.')">Math + Timezone (Tools)</button>
+      <button class="chip" onclick="sendPreset('Remember that I prefer concise bullet-point answers.')">Save Preference (Memory)</button>
+      <button class="chip" onclick="sendPreset('Explain how Reciprocal Rank Fusion works in 3 bullets.')">Direct Explanation</button>
+    </div>
+
+    <div class="composer">
+      <textarea id="promptInput" rows="1" placeholder="Ask anything... (Enter to send, Shift+Enter for newline)"></textarea>
+      <button id="sendBtn" onclick="sendMessage()">Send</button>
+    </div>
+  </main>
+
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const promptEl = document.getElementById("promptInput");
+    const sendBtn = document.getElementById("sendBtn");
+
+    function esc(s) {
+      return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
+
+    function newSession() {
+      document.getElementById("sessionId").value = "sess-" + Math.random().toString(36).slice(2, 8);
+      messagesEl.innerHTML = '<div class="msg assistant">Started a fresh session.</div>';
+    }
+
+    function sendPreset(text) {
+      promptEl.value = text;
+      sendMessage();
+    }
+
+    promptEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    async function loadHealth() {
+      const pill = document.getElementById("healthPill");
+      try {
+        const res = await fetch("/health");
+        const data = await res.json();
+        const ok = data.llm && data.llm.status === "healthy";
+        pill.innerHTML = `<span class="dot ${ok ? "" : "warn"}"></span><span>${esc(data.llm.provider)} · ${esc(data.llm.default_model)}</span>`;
+      } catch {
+        pill.innerHTML = '<span class="dot warn"></span><span>Offline</span>';
+      }
+    }
+
+    async function loadDocs() {
+      const res = await fetch("/api/v1/documents");
+      const data = await res.json();
+      const stats = data.stats || {};
+      document.getElementById("docStats").textContent =
+        `${stats.document_count || 0} docs · ${stats.chunk_count || 0} chunks (${stats.vector_store || "local"} / ${stats.embedder || "local"})`;
+      const list = document.getElementById("docList");
+      list.innerHTML = "";
+      for (const d of (data.documents || [])) {
+        const div = document.createElement("div");
+        div.className = "item";
+        div.innerHTML = `<span title="${esc(d.source)}">${esc(d.source)} (${d.chunk_count})</span>
+          <button class="danger" onclick="deleteDoc('${esc(d.doc_id)}')">Del</button>`;
+        list.appendChild(div);
+      }
+    }
+
+    async function uploadFiles() {
+      const input = document.getElementById("fileInput");
+      if (!input.files.length) return;
+      const fd = new FormData();
+      for (const f of input.files) fd.append("files", f);
+      await fetch("/api/v1/documents/upload", { method: "POST", body: fd });
+      input.value = "";
+      await loadDocs();
+    }
+
+    async function deleteDoc(docId) {
+      await fetch(`/api/v1/documents/${encodeURIComponent(docId)}`, { method: "DELETE" });
+      await loadDocs();
+    }
+
+    async function loadMemories() {
+      const userId = document.getElementById("userId").value.trim() || "default-user";
+      const res = await fetch(`/api/v1/memories/${encodeURIComponent(userId)}`);
+      const data = await res.json();
+      const list = document.getElementById("memList");
+      list.innerHTML = "";
+      const memories = data.memories || [];
+      if (!memories.length) {
+        list.innerHTML = '<div style="font-size:0.75rem;color:var(--muted);">No saved memories yet.</div>';
+        return;
+      }
+      for (const m of memories) {
+        const div = document.createElement("div");
+        div.className = "item";
+        div.innerHTML = `<span title="${esc(m.content)}"><b>${esc(m.key)}</b>: ${esc(m.content)}</span>
+          <button class="danger" onclick="deleteMemory('${esc(m.id)}')">Del</button>`;
+        list.appendChild(div);
+      }
+    }
+
+    async function deleteMemory(id) {
+      const userId = document.getElementById("userId").value.trim() || "default-user";
+      await fetch(`/api/v1/memories/${encodeURIComponent(userId)}/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await loadMemories();
+    }
+
+    async function loadMetrics() {
+      const res = await fetch("/api/v1/observability/metrics");
+      const m = await res.json();
+      document.getElementById("metricsBox").innerHTML = `
+        <div class="metric-box"><span>Requests</span><strong>${m.total_requests || 0}</strong></div>
+        <div class="metric-box"><span>Avg Latency</span><strong>${m.avg_latency_ms || 0} ms</strong></div>
+        <div class="metric-box"><span>Tokens</span><strong>${m.total_tokens || 0}</strong></div>
+        <div class="metric-box"><span>Fallbacks</span><strong>${m.fallback_count || 0}</strong></div>
+      `;
+    }
+
+    async function sendMessage() {
+      const text = promptEl.value.trim();
+      if (!text || sendBtn.disabled) return;
+      promptEl.value = "";
+      sendBtn.disabled = true;
+
+      const userDiv = document.createElement("div");
+      userDiv.className = "msg user";
+      userDiv.textContent = text;
+      messagesEl.appendChild(userDiv);
+
+      const botDiv = document.createElement("div");
+      botDiv.className = "msg assistant";
+      const stepsDiv = document.createElement("div");
+      stepsDiv.className = "steps";
+      const bodyDiv = document.createElement("div");
+      bodyDiv.textContent = "Thinking...";
+      const metaDiv = document.createElement("div");
+      botDiv.append(stepsDiv, bodyDiv, metaDiv);
+      messagesEl.appendChild(botDiv);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+
+      try {
+        const resp = await fetch("/api/v1/chat/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: text,
+            session_id: document.getElementById("sessionId").value.trim() || "default",
+            user_id: document.getElementById("userId").value.trim() || "default-user",
+            mode: document.getElementById("modeSelect").value,
+          }),
+        });
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let answerText = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() || "";
+
+          for (const frame of frames) {
+            const lines = frame.split("\n");
+            let eventType = "message";
+            let dataLine = "";
+            for (const line of lines) {
+              if (line.startsWith("event:")) eventType = line.slice(6).trim();
+              if (line.startsWith("data:")) dataLine += line.slice(5).trim();
+            }
+            if (!dataLine) continue;
+            const payload = JSON.parse(dataLine);
+
+            if (eventType === "route") {
+              addStep(stepsDiv, `Supervisor -> ${payload.route} (${payload.reason})`);
+            } else if (eventType === "retrieval") {
+              addStep(stepsDiv, `RAG retrieval #${payload.attempt}: ${payload.hits} chunks (${(payload.sources || []).join(", ")})`);
+            } else if (eventType === "tool_call") {
+              addStep(stepsDiv, `Tool call: ${payload.name}(${JSON.stringify(payload.arguments)})`);
+            } else if (eventType === "tool_result") {
+              addStep(stepsDiv, `Tool result (${payload.name}): ${String(payload.output).slice(0, 140)}`);
+            } else if (eventType === "thought") {
+              addStep(stepsDiv, payload.text);
+            } else if (eventType === "token") {
+              answerText += payload.text;
+              bodyDiv.textContent = answerText;
+            } else if (eventType === "final") {
+              bodyDiv.textContent = payload.answer || answerText;
+              if (payload.sources && payload.sources.length) {
+                const cit = document.createElement("div");
+                cit.className = "citations";
+                cit.innerHTML = "<strong>Sources:</strong> " +
+                  payload.sources.map(s => `[${esc(s.citation_id)}] ${esc(s.source)}`).join(" · ");
+                botDiv.insertBefore(cit, metaDiv);
+              }
+              metaDiv.className = "meta";
+              metaDiv.textContent =
+                `route=${payload.route} | model=${payload.model || "n/a"} | latency=${payload.latency_ms}ms | tokens=${(payload.usage && payload.usage.total_tokens) || 0}`;
+            } else if (eventType === "error") {
+              bodyDiv.textContent = "Error: " + (payload.message || "Request failed.");
+            }
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+          }
+        }
+      } catch (err) {
+        bodyDiv.textContent = "Request failed: " + err.message;
+      } finally {
+        sendBtn.disabled = false;
+        loadMemories();
+        loadMetrics();
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
+    }
+
+    function addStep(container, text) {
+      const chip = document.createElement("div");
+      chip.className = "step-chip";
+      chip.textContent = text;
+      container.appendChild(chip);
+    }
+
+    loadHealth();
+    loadDocs();
+    loadMemories();
+    loadMetrics();
+  </script>
+</body>
+</html>
