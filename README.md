@@ -2,46 +2,103 @@
 
 A modular, production-oriented **Multi-Agent AI Assistant** built with **FastAPI**, **LangGraph**, **Hybrid RAG**, **Tool Execution**, **Persistent Memory**, **Security Guardrails**, and **LLMOps Observability** — designed to run out of the box with **open-source / free-tier APIs** (Groq open-weights models, Google Gemini / Gemma, or local Ollama/vLLM) and zero paid API keys required.
 
-## Overview
+---
 
-Unlike a single-prompt chatbot, this assistant routes every request through a **LangGraph `StateGraph` Supervisor** that inspects security guardrails, recalls short- and long-term memory, selects the best specialist agent (`RAG`, `Tools`, or `Direct Chat`), and streams live execution steps over Server-Sent Events (SSE).
+## Project Overview
 
-```text
-User Request
-   │
-   ▼
-[ guard_and_recall ] ──(blocked)───────────────────────────┐
-   │                                                       │
-   ▼                                                       │
-[ supervisor ] ──┬──► [ rag_agent ] (Hybrid RRF + Rewrite) ├──► [ finalize ] ──► Answer + Sources + Trace
-                 ├──► [ tool_agent ] (Concurrent Tools)    │
-                 └──► [ chat_agent ] (Conversational) ─────┘
+Unlike a traditional single-prompt chatbot that relies only on static model weights, this assistant acts as a **goal-directed agentic system**:
+
+1. **Validates safety first** — screens incoming prompts for prompt injection and secret exfiltration, and sanitizes outputs.
+2. **Remembers context across turns and sessions** — recalls both recent conversation history (with automatic summarization) and durable per-user facts/preferences stored in SQLite.
+3. **Routes intelligently via a LangGraph Supervisor** — inspects each query and dispatches it to the right specialist:
+   - **Self-Correcting RAG Agent** for document-grounded Q&A with `[S1]` inline citations.
+   - **Concurrent ReAct Tool Agent** for exact calculations, timezones, memory persistence, KB queries, and Wikipedia lookup.
+   - **Direct Chat Agent** for general reasoning, coding assistance, and conversational follow-ups.
+4. **Runs without paid LLM keys** — uses open-weights models on **Groq** (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`) as the primary engine with automatic failover to **Google Gemini / Gemma** (`gemini-3.5-flash`, `gemma-4-31b-it`), or any local OpenAI-compatible server (`Ollama` / `vLLM`).
+5. **Streams live progress and tracks telemetry** — emits real-time Server-Sent Events (`guardrail`, `route`, `retrieval`, `tool_call`, `tool_result`, `token`, `final`) and records latency, token usage, fallback events, and execution traces.
+
+---
+
+## Architecture
+
+### System Architecture
+
+```mermaid
+flowchart TB
+    subgraph Clients["Client Interfaces"]
+        WebUI["Built-in SSE Web UI (/ui)"]
+        StreamlitUI["Streamlit UI (port 8501)"]
+        Swagger["REST & SSE API (/docs)"]
+    end
+
+    subgraph API["FastAPI Gateway & Security"]
+        Routes["API Routes (/health, /api/v1/chat, /documents, /memories, /observability)"]
+        Auth["Optional API Key Auth (X-API-Key / Bearer)"]
+        Guard["Input & Output Guardrails (Injection Check, Secret & PII Redaction)"]
+    end
+
+    subgraph Orchestration["LangGraph StateGraph Orchestrator"]
+        Recall["guard_and_recall"]
+        Supervisor["supervisor Router (Fast Open-Weights LLM + Heuristics)"]
+        RAGAgent["rag_agent (Retrieve -> Grade -> Query Rewrite -> Grounded Answer)"]
+        ToolAgent["tool_agent (Concurrent ReAct Tool Loop)"]
+        ChatAgent["chat_agent (Conversational Synthesis)"]
+        Finalize["finalize (Output Sanitization, Memory Save, Summarize, Trace)"]
+    end
+
+    subgraph Services["Core Services & Storage"]
+        LLM["LLM Abstraction (Groq Primary + Gemini/Gemma Fallback + Ollama/vLLM)"]
+        RAG["Hybrid RAG Engine (Gemini/Local Embeddings + Okapi BM25 + RRF)"]
+        Tools["ToolRegistry (calculator, current_datetime, search_kb, memory, wikipedia)"]
+        DB[("SQLite Store (Sessions, Summaries, Long-Term Memories, Traces)")]
+        VecDB[("Vector Store (Local JSON/NumPy or Pinecone)")]
+        Obs["Observability (Structured Logs, Metrics & Optional LangSmith)"]
+    end
+
+    WebUI & StreamlitUI & Swagger --> Auth --> Routes --> Guard --> Recall
+    Recall -->|"Blocked"| Finalize
+    Recall -->|"Allowed"| Supervisor
+    Supervisor -->|"rag"| RAGAgent
+    Supervisor -->|"tools"| ToolAgent
+    Supervisor -->|"direct"| ChatAgent
+    RAGAgent & ToolAgent & ChatAgent --> Finalize
+
+    Supervisor & RAGAgent & ToolAgent & ChatAgent --> LLM
+    RAGAgent --> RAG --> VecDB
+    ToolAgent --> Tools
+    Tools --> RAG
+    Tools --> DB
+    Recall & Finalize --> DB
+    Finalize --> Obs
 ```
+
+### Layer Breakdown
+
+| Layer | Module | Responsibility |
+|---|---|---|
+| **API Gateway** | `app/main.py`, `app/api/routes/` | FastAPI lifecycle, CORS, REST & SSE streaming (`/api/v1/chat/stream`), document upload, memory CRUD, and observability endpoints. |
+| **Configuration** | `app/config/settings.py` | Typed Pydantic settings loaded from `.env` supporting `auto`, `groq`, `gemini`, and `openai`-compatible providers. |
+| **LLM Abstraction** | `app/llm/` | Unified interface across `GroqClient`, `GeminiClient`, `OpenAIClient`, and `FallbackLLMClient` with normalized `ToolCall` and token `LLMUsage` schemas. |
+| **LangGraph Workflow** | `app/graph/` | `StateGraph` (`AssistantGraphState`, `MemorySaver`) coordinating `guard_and_recall`, `supervisor`, specialist nodes, and `finalize`. |
+| **Specialist Agents** | `app/agents/` | `SupervisorRouter`, self-correcting `RAGAgent` (relevance grader + query rewriter), concurrent `ToolReActAgent`, and `ChatAgent`. |
+| **Hybrid RAG** | `app/rag/` | Multi-format extraction (`.pdf`, `.docx`, `.md`, `.txt`, `.html`, `.csv`, `.json`), SHA-256 deduplication, heading-aware chunking, dense + BM25 RRF retrieval. |
+| **Tools** | `app/tools/` | Timeout-guarded `ToolRegistry` with AST-safe `calculator`, `current_datetime`, `search_knowledge_base`, `save_user_memory`, `recall_user_memory`, and `wikipedia_lookup`. |
+| **Memory** | `app/memory/store.py` | Thread-safe SQLite store (`data/assistant.db`) for short-term history, automatic summaries, deduplicated long-term facts, and traces. |
+| **Security** | `app/security/guardrails.py` | Prompt-injection/exfiltration blocking, secret and optional PII redaction, and `require_api_key` dependency. |
+| **Observability** | `app/observability/` | Structured text/JSON logging, per-turn latency/token metrics, and optional LangSmith tracing. |
+| **Frontends & Infra** | `app/static/index.html`, `frontend/streamlit_app.py`, `Dockerfile`, `docker-compose.yml` | Built-in dark SSE Web UI (`/ui`), interactive Streamlit dashboard, and containerized deployment. |
+
+---
 
 ## Key Features
 
-- **Resilient Open-Source / Free-Tier LLM Layer**
-  - Primary support for **Groq** open-weights models (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`).
-  - Automatic failover via `FallbackLLMClient` to **Google Gemini / Open-Weights Gemma** (`gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemma-4-31b-it`).
-  - Compatible with local **Ollama / vLLM** servers via `OPENAI_BASE_URL`.
-- **LangGraph Supervisor & Multi-Agent Workflow**
-  - **`guard_and_recall`**: Screens inputs for prompt injection / secret exfiltration and recalls session history + user preferences.
-  - **`supervisor`**: Classifies intent and routes dynamically to `rag_agent`, `tool_agent`, or `chat_agent`.
-  - **`rag_agent` (Self-Correcting RAG)**: Retrieves chunks, grades relevance, rewrites weak queries (up to `RAG_MAX_REWRITES`), and generates grounded answers with inline `[S1]` citations.
-  - **`tool_agent` (Concurrent ReAct)**: Runs tool calls with per-tool timeouts and feeds results back into the reasoning loop.
-  - **`finalize`**: Redacts accidental secret/PII leakage, persists conversation history, triggers periodic session summarization, and logs telemetry.
-- **Hybrid Multi-Document RAG**
-  - Ingests `.pdf`, `.docx`, `.md`, `.txt`, `.html`, `.csv`, and `.json` with SHA-256 deduplication and heading-aware chunking.
-  - Combines dense vector similarity (`gemini-embedding-001` with offline deterministic local fallback) and sparse **Okapi BM25** via **Reciprocal Rank Fusion (RRF)**.
-  - Persists locally by default (`data/vector_store.json`) with optional **Pinecone** cloud vector support.
-- **Built-in Tools**
-  - Safe AST `calculator`, timezone-aware `current_datetime`, `search_knowledge_base`, `save_user_memory`, `recall_user_memory`, and zero-key `wikipedia_lookup`.
-- **Short- & Long-Term Memory**
-  - SQLite-backed persistence (`data/assistant.db`) for multi-turn conversation history, conversation summaries, and deduplicated per-user facts/preferences.
-- **Security & LLMOps Observability**
-  - Prompt-injection blocking, API key/PII redaction, optional `X-API-Key` / Bearer authentication, latency/token metrics, execution trace history, and optional **LangSmith** tracing.
-- **Dual UIs & Docker Packaging**
-  - Built-in real-time SSE Web UI (`/ui`), interactive **Streamlit** frontend (`frontend/streamlit_app.py`), Swagger API docs (`/docs`), plus `Dockerfile` and `docker-compose.yml`.
+- **Resilient Open-Source / Free-Tier LLM Layer**: Primary **Groq** open-weights models (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`) with automatic failover to **Google Gemini / Gemma** (`gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemma-4-31b-it`), plus `OPENAI_BASE_URL` support for **Ollama / vLLM**.
+- **Self-Correcting Hybrid RAG**: Combines `gemini-embedding-001` (with offline `LocalHashEmbedder` fallback) and Okapi BM25 via Reciprocal Rank Fusion (RRF), grades retrieved chunks, rewrites weak queries automatically, and cites sources inline (`[S1]`, `[S2]`).
+- **Concurrent ReAct Tool Execution**: Executes independent tool calls in parallel with configurable timeouts and feeds errors back safely as tool observations.
+- **Persistent Short- & Long-Term Memory**: Remembers multi-turn conversation context (with periodic summarization) and recalls durable per-user facts across sessions.
+- **Production Security & Observability**: Prompt-injection detection, credential redaction, trace persistence, aggregate metrics (`/api/v1/observability/metrics`), and LangSmith integration.
+
+---
 
 ## Project Structure
 
@@ -68,6 +125,22 @@ AGENTIC_AI_ASSISTANT/
 ├── requirements.txt
 └── .env.example
 ```
+
+---
+
+## Core API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/health`, `/health/ready` | Liveness and readiness probes (`?verify_llm=true` tests live API connectivity) |
+| `POST` | `/api/v1/chat` | Run a multi-agent turn and return answer, route, sources, usage, and latency |
+| `POST` | `/api/v1/chat/stream` | Stream real-time SSE agent events (`guardrail`, `route`, `retrieval`, `tool_call`, `tool_result`, `token`, `final`) |
+| `GET` / `DELETE` | `/api/v1/sessions/{session_id}` | Retrieve or clear conversation history and session summary |
+| `POST` / `GET` / `DELETE` | `/api/v1/documents/*` | Upload files, ingest text notes, list indexed docs, or delete documents |
+| `GET` / `POST` / `DELETE` | `/api/v1/memories/{user_id}` | Inspect, save, or delete persistent user memories |
+| `GET` | `/api/v1/observability/metrics`, `/traces` | View aggregate metrics and recent execution traces |
+
+---
 
 ## Quick Start (Open-Source / Free-Tier APIs)
 
